@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Texas & Louisiana Weather Alerts</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0b3c5d;
+      color: white;
+    }
+    header {
+      text-align: center;
+      padding: 10px;
+      background: #072b42;
+      font-size: 1.1rem;
+      font-weight: bold;
+    }
+    .alert-container {
+      height: calc(100vh - 50px);
+      overflow: hidden;
+      position: relative;
+    }
+    .alert-list {
+      position: absolute;
+      width: 100%;
+      animation: scrollUp 60s linear infinite;
+    }
+    .alert {
+      margin: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+      cursor: pointer;
+    }
+    .alert:hover { opacity: 0.9; }
+
+    /* Severity colors */
+    .sev-extreme { background: #8b0000; }
+    .sev-severe { background: #c0392b; }
+    .sev-moderate { background: #e67e22; }
+    .sev-minor { background: #2980b9; }
+    .sev-unknown { background: #145374; }
+
+    .state { font-size: 0.75rem; opacity: 0.85; }
+    .headline { font-weight: bold; margin-top: 4px; }
+
+    .error {
+      margin: 20px;
+      padding: 12px;
+      background: #8b1e1e;
+      border-radius: 10px;
+      text-align: center;
+    }
+
+    @keyframes scrollUp {
+      0% { top: 100%; }
+      100% { top: -100%; }
+    }
+
+    /* Modal */
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.8);
+      padding: 20px;
+      overflow-y: auto;
+    }
+    .modal-content {
+      background: #0b3c5d;
+      padding: 20px;
+      border-radius: 12px;
+      max-width: 600px;
+      margin: auto;
+    }
+    .close { text-align: right; cursor: pointer; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>Texas & Louisiana Active Weather Alerts</header>
+
+  <div class="alert-container">
+    <div class="alert-list" id="alerts"></div>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="modal-content">
+      <div class="close" onclick="closeModal()">✕ Close</div>
+      <pre id="fullText" style="white-space: pre-wrap"></pre>
+    </div>
+  </div>
+
+  <script>
+    const alertsDiv = document.getElementById('alerts');
+    const modal = document.getElementById('modal');
+    const fullText = document.getElementById('fullText');
+
+    // Track seen alert IDs for deduplication
+    const seenAlerts = new Set();
+
+    function severityClass(sev) {
+      if (!sev) return 'sev-unknown';
+      return 'sev-' + sev.toLowerCase();
+    }
+
+    async function loadAlerts() {
+      alertsDiv.innerHTML = '';
+
+      try {
+        const res = await fetch('https://api.weather.gov/alerts/active?area=TX,LA', {
+          headers: {
+            'Accept': 'application/geo+json'
+          }
+        });
+
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+
+        const data = await res.json();
+
+        if (!data.features || data.features.length === 0) {
+          alertsDiv.innerHTML = '<div class="error">No active alerts for Texas or Louisiana.</div>';
+          return;
+        }
+
+        // Shuffle alerts
+        const alerts = data.features.sort(() => Math.random() - 0.5);
+
+        let displayed = 0;
+
+        alerts.forEach(a => {
+          const id = a.id || a.properties.id;
+
+          // Deduplicate
+          if (seenAlerts.has(id)) return;
+          seenAlerts.add(id);
+
+          const sevClass = severityClass(a.properties.severity);
+
+          const div = document.createElement('div');
+          div.className = `alert ${sevClass}`;
+          div.innerHTML = `
+            <div class="state">${a.properties.areaDesc}</div>
+            <div class="headline">${a.properties.headline}</div>
+          `;
+
+          div.onclick = () => openModal(
+            a.properties.description ||
+            a.properties.instruction ||
+            'No detailed text provided by NWS.'
+          );
+
+          alertsDiv.appendChild(div);
+          displayed++;
+        });
+
+        if (displayed === 0) {
+          alertsDiv.innerHTML = '<div class="error">No new active alerts at this time.</div>';
+        }
+
+      } catch (err) {
+        alertsDiv.innerHTML = '<div class="error">Unable to load alerts. Network or CORS issue.</div>';
+        console.error(err);
+      }
+    }
+
+    function openModal(text) {
+      fullText.textContent = text;
+      modal.style.display = 'block';
+    }
+
+    function closeModal() {
+      modal.style.display = 'none';
+    }
+
+    // Initial load
+    loadAlerts();
+
+    // Auto refresh every 2 minutes
+    setInterval(loadAlerts, 120000);
+  </script>
+</body>
+</html>
